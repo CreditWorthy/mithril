@@ -1,0 +1,50 @@
+name: Deploy to Latitude
+
+on:
+  push:
+    branches:
+      - deploy
+
+env:
+  BINARY_NAME: mithril
+  REMOTE_DIR: /usr/local/bin
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Setup Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: "1.25.5"
+
+      - name: Build for Linux
+        run: |
+          make release
+        env:
+          GOOS: linux
+          GOARCH: amd64
+
+      - name: Copy binary to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.LATITUDE_HOST }}
+          username: ${{ secrets.LATITUDE_USER }}
+          key: ${{ secrets.LATITUDE_SSH_KEY }}
+          port: ${{ secrets.LATITUDE_PORT }}
+          source: mithril
+          target: /tmp
+
+      - name: Restart service
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.LATITUDE_HOST }}
+          username: ${{ secrets.LATITUDE_USER }}
+          key: ${{ secrets.LATITUDE_SSH_KEY }}
+          port: ${{ secrets.LATITUDE_PORT }}
+          script: |
+            sudo mv /tmp/mithril ${{ env.REMOTE_DIR }}/mithril
+            sudo chmod +x ${{ env.REMOTE_DIR }}/mithril
+            sudo systemctl restart mithril || echo "No systemd service found — binary deployed to ${{ env.REMOTE_DIR }}/mithril"
